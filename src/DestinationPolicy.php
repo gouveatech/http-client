@@ -49,8 +49,8 @@ final class DestinationPolicy
 
         $hosts = [];
         foreach ($allowedHosts as $host) {
-            $host = strtolower($host);
-            if (!self::isValidDnsName($host) && filter_var($host, FILTER_VALIDATE_IP) === false) {
+            $host = self::canonicalHost($host);
+            if ($host === null) {
                 throw new \InvalidArgumentException('An allowed destination host is invalid.');
             }
             $hosts[] = $host;
@@ -71,7 +71,7 @@ final class DestinationPolicy
     public function authorize(UriInterface $uri): ResolvedDestination
     {
         $scheme = strtolower($uri->getScheme());
-        $host = strtolower($uri->getHost());
+        $host = self::canonicalHost($uri->getHost()) ?? '';
         $port = $uri->getPort() ?? ($scheme === 'https' ? 443 : 80);
 
         if (!in_array($scheme, $this->allowedSchemes, true)
@@ -82,7 +82,6 @@ final class DestinationPolicy
             || $port > 65535
             || ($this->allowedPorts !== [] && !in_array($port, $this->allowedPorts, true))
             || ($this->allowedHosts !== [] && !in_array($host, $this->allowedHosts, true))
-            || (!self::isValidDnsName($host) && filter_var($host, FILTER_VALIDATE_IP) === false)
         ) {
             throw new \InvalidArgumentException('Request destination is not allowed by the destination policy.');
         }
@@ -122,6 +121,31 @@ final class DestinationPolicy
         return new ResolvedDestination($host, $port, $validated[0]);
     }
 
+    /**
+     * Returns the lower-case DNS name, or the canonical bare IP literal (IPv6 without brackets),
+     * or null when the host is not an exact ASCII DNS name or IP address.
+     */
+    public static function canonicalHost(string $host): ?string
+    {
+        $host = strtolower($host);
+        if (strlen($host) > 2 && $host[0] === '[' && str_ends_with($host, ']')) {
+            $host = substr($host, 1, -1);
+            if (!str_contains($host, ':') || filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+                return null;
+            }
+            $packed = inet_pton($host);
+
+            return is_string($packed) ? (inet_ntop($packed) ?: null) : null;
+        }
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            $packed = inet_pton($host);
+
+            return is_string($packed) ? (inet_ntop($packed) ?: null) : null;
+        }
+
+        return self::isValidDnsName($host) ? $host : null;
+    }
+
     private static function isValidDnsName(string $host): bool
     {
         if (strlen($host) > 253 || str_contains($host, '%') || str_contains($host, '..')) {
@@ -131,6 +155,22 @@ final class DestinationPolicy
         return preg_match('/\A(?=.{1,253}\z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*\z/D', $host) === 1
             && preg_match('/\A(?:[0-9.]+|0x[0-9a-f.]+)\z/iD', $host) !== 1;
     }
+
+    /** Special-purpose IPv4 ranges (IANA registry) that are never public unicast destinations. */
+    private const IPV4_BLOCKED = [
+        '0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16',
+        '172.16.0.0/12', '192.0.0.0/24', '192.0.2.0/24', '192.88.99.0/24', '192.168.0.0/16',
+        '198.18.0.0/15', '198.51.100.0/24', '203.0.113.0/24', '224.0.0.0/4', '240.0.0.0/4',
+    ];
+
+    /**
+     * Inside 2000::/3 these still embed IPv4 or are documentation/special space:
+     * 2001::/23 (Teredo, benchmarking, ORCHID, protocol assignments), 2001:db8::/32,
+     * 2002::/16 (6to4), 3fff::/20 (documentation) and 5f00::/16 (SRv6 SIDs).
+     */
+    private const IPV6_BLOCKED = [
+        '2001::/23', '2001:db8::/32', '2002::/16', '3fff::/20', '5f00::/16',
+    ];
 
     private static function isPublicAddress(string $address): bool
     {
@@ -144,28 +184,47 @@ final class DestinationPolicy
         }
 
         if (strlen($packed) === 4) {
-            $blocked = [
-                ['\x64\x40', 2], // 100.64.0.0/10 shared address space
-                ['\xc0\x00\x00', 3], // 192.0.0.0/24 protocol assignments
-                ['\xc0\x00\x02', 3], // documentation
-                ['\xc0\x58\x63', 3], // deprecated relay anycast
-                ['\xc6\x12', 2], // benchmark
-                ['\xc6\x33\x64', 3], // documentation
-                ['\xcb\x00\x71', 3], // documentation
-            ];
-            foreach ($blocked as [$prefix, $length]) {
-                if (substr($packed, 0, $length) === $prefix) {
+            foreach (self::IPV4_BLOCKED as $cidr) {
+                if (self::inCidr($packed, $cidr)) {
                     return false;
                 }
             }
+
             return true;
         }
 
-        // Only globally routable unicast IPv6 (2000::/3), excluding documentation.
+        // Only globally routable unicast IPv6 (2000::/3). IPv4-mapped, NAT64, loopback,
+        // link-local, unique-local and multicast space all fall outside it.
         if ((ord($packed[0]) & 0xe0) !== 0x20) {
             return false;
         }
+        foreach (self::IPV6_BLOCKED as $cidr) {
+            if (self::inCidr($packed, $cidr)) {
+                return false;
+            }
+        }
 
-        return substr($packed, 0, 4) !== "\x20\x01\x0d\xb8";
+        return true;
+    }
+
+    private static function inCidr(string $packed, string $cidr): bool
+    {
+        [$network, $bits] = explode('/', $cidr, 2);
+        $networkPacked = inet_pton($network);
+        if (!is_string($networkPacked) || strlen($networkPacked) !== strlen($packed)) {
+            return false;
+        }
+        $bits = (int) $bits;
+        $bytes = intdiv($bits, 8);
+        if ($bytes > 0 && substr($packed, 0, $bytes) !== substr($networkPacked, 0, $bytes)) {
+            return false;
+        }
+        $remainder = $bits % 8;
+        if ($remainder === 0) {
+            return true;
+        }
+        $mask = (0xff << (8 - $remainder)) & 0xff;
+
+        return (ord($packed[$bytes]) & $mask) === (ord($networkPacked[$bytes]) & $mask);
     }
 }

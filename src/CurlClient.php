@@ -78,7 +78,10 @@ final class CurlClient implements ClientInterface
                     throw $exception;
                 }
                 $delay = $this->delayStrategy->delayMilliseconds($attempt, null);
-                $this->sleeper->sleepMilliseconds(min($delay, $this->remainingMilliseconds($deadline)));
+                if ($delay >= $this->remainingMilliseconds($deadline)) {
+                    throw $exception;
+                }
+                $this->sleeper->sleepMilliseconds($delay);
                 ++$attempt;
                 continue;
             }
@@ -91,9 +94,14 @@ final class CurlClient implements ClientInterface
                 return $response;
             }
 
-            $response->getBody()->close();
             $delay = $this->delayStrategy->delayMilliseconds($attempt, $response);
-            $this->sleeper->sleepMilliseconds(min($delay, $this->remainingMilliseconds($deadline)));
+            if ($delay >= $this->remainingMilliseconds($deadline)) {
+                // The server asked for more time than the total timeout leaves: hand back the
+                // response already received instead of sleeping until the deadline and failing.
+                return $response;
+            }
+            $response->getBody()->close();
+            $this->sleeper->sleepMilliseconds($delay);
             ++$attempt;
         }
     }
@@ -305,10 +313,10 @@ final class CurlClient implements ClientInterface
             };
 
             $options = [
-                CURLOPT_URL => (string) $uri,
+                CURLOPT_URL => $this->originUrl($uri, $originalRequest),
                 CURLOPT_CUSTOMREQUEST => $method,
                 CURLOPT_REQUEST_TARGET => $request->getRequestTarget(),
-                CURLOPT_HTTPHEADER => $this->headerLines($request),
+                CURLOPT_HTTPHEADER => $this->headerLines($request, $bodySize, $body),
                 CURLOPT_RETURNTRANSFER => false,
                 CURLOPT_FOLLOWLOCATION => false,
                 CURLOPT_MAXREDIRS => 0,
@@ -403,6 +411,9 @@ final class CurlClient implements ClientInterface
             }
 
             try {
+                if ($responseBody->isSeekable()) {
+                    $responseBody->rewind();
+                }
                 $response = $this->responseFactory->createResponse($status, $reasonPhrase)->withBody($responseBody);
                 foreach ($headers as [$name, $values]) {
                     $response = $response->withHeader($name, $values);
@@ -465,19 +476,67 @@ final class CurlClient implements ClientInterface
         }
     }
 
-    /** @return list<string> */
-    private function headerLines(RequestInterface $request): array
+    /**
+     * Builds the cURL header list. Message framing stays under cURL's control: a caller-supplied
+     * Transfer-Encoding, or a Content-Length that cannot be enforced against the stream, is refused
+     * so one request can never carry two conflicting body lengths.
+     *
+     * @return list<string>
+     */
+    private function headerLines(RequestInterface $request, ?int $bodySize, StreamInterface $body): array
     {
         $lines = [];
+        $hasExpect = false;
         foreach ($request->getHeaders() as $name => $values) {
+            $name = (string) $name;
+            if (preg_match('/\A[!#$%&\'*+.^_`|~0-9A-Za-z-]+\z/D', $name) !== 1) {
+                throw new RequestException('The request contains an invalid header name.', $request);
+            }
+            $lower = strtolower($name);
+            if ($lower === 'transfer-encoding') {
+                throw new RequestException('Transfer-Encoding is managed by the transport.', $request);
+            }
+            $hasExpect = $hasExpect || $lower === 'expect';
             foreach ($values as $value) {
+                $value = (string) $value;
                 if (preg_match('/[\r\n\x00]/', $value) === 1) {
                     throw new RequestException('The request contains an invalid header value.', $request);
                 }
-                $lines[] = $name . ': ' . $value;
+                // "Name:" would delete the header inside cURL; "Name;" sends it empty.
+                $lines[] = $value === '' ? $name . ';' : $name . ': ' . $value;
             }
         }
+
+        $mayHaveBody = $this->requestMayHaveBody($request);
+        if ($mayHaveBody && $bodySize === null && $request->hasHeader('Content-Length')) {
+            throw new RequestException('Content-Length cannot be enforced for a body of unknown size.', $request);
+        }
+        if (!$mayHaveBody && !$request->hasHeader('Content-Length')
+            && in_array(strtoupper($request->getMethod()), ['POST', 'PUT', 'PATCH'], true)
+        ) {
+            $lines[] = 'Content-Length: 0';
+        }
+        if ($mayHaveBody && !$hasExpect) {
+            // Avoid the implicit 100-continue wait that cURL adds for large or chunked uploads.
+            $lines[] = 'Expect:';
+        }
+
         return $lines;
+    }
+
+    /** The cURL URL is rebuilt from validated components; the path travels as the request target. */
+    private function originUrl(UriInterface $uri, RequestInterface $request): string
+    {
+        $host = DestinationPolicy::canonicalHost($uri->getHost());
+        if ($host === null) {
+            throw new RequestException('The request host is invalid.', $request);
+        }
+        if (str_contains($host, ':')) {
+            $host = '[' . $host . ']';
+        }
+        $port = $uri->getPort();
+
+        return strtolower($uri->getScheme()) . '://' . $host . ($port === null ? '' : ':' . $port) . '/';
     }
 
     private function resolveRedirect(UriInterface $base, string $location): UriInterface
@@ -621,6 +680,9 @@ final class CurlClient implements ClientInterface
 
     private function isValidHost(string $host): bool
     {
+        if (str_starts_with($host, '[')) {
+            return DestinationPolicy::canonicalHost($host) !== null;
+        }
         if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
             return true;
         }

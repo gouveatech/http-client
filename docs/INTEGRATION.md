@@ -14,7 +14,7 @@ Do not pass user-supplied URLs to an unconfigured trust-mode client. Use a restr
 
 ## Redirects, retry and request bodies
 
-Redirects and retries are disabled by default. Enable them only when their semantics fit the integration. A seekable body is required for replay. Cross-origin redirects discard custom headers and will fail if they would replay a non-empty or unknown-size body. Do not opt into retries for a payment, email, webhook or other non-idempotent action unless the remote API provides an idempotency contract and the request supplies the corresponding idempotency key.
+Redirects and retries are disabled by default. Enable them only when their semantics fit the integration. A seekable body is required for replay. Cross-origin redirects discard custom headers; if one would replay a non-empty or unknown-size body, the 3xx response is returned instead of following it. Bodies of unknown size are sent with chunked framing and must not carry a `Content-Length` header. Do not opt into retries for a payment, email, webhook or other non-idempotent action unless the remote API provides an idempotency contract and the request supplies the corresponding idempotency key.
 
 ## Logging and metrics
 

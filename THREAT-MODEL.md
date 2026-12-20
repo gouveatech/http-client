@@ -26,6 +26,8 @@
 
 ## Residual limits
 
+- Trusted mode (no `DestinationPolicy`) performs no destination classification, including on redirects. It is not a mitigation for user-controlled URLs.
+- NAT64 (`64:ff9b::/96`) and IPv4-mapped IPv6 answers are blocked fail-closed; embedded-IPv4 ranges (6to4, Teredo) are blocked because the embedded address cannot be vetted.
 - The system DNS resolver is synchronous; cURL's timeout cannot cancel a DNS function call that is already blocking. Inject a resolver with its own deadline when required.
 - An allowed public destination can itself act as an application-layer proxy or expose data; IP classification cannot inspect the remote service's behavior. Prefer exact destination allowlists for high-risk integrations.
 - Response data is accumulated into a PSR-7 stream before the synchronous call returns. The configured response cap bounds storage, but this is not an API for consuming response chunks while the connection is active.

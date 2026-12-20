@@ -377,6 +377,117 @@ final class CurlClientTest extends TestCase
         }
     }
 
+    public function testResponseBodyIsRewoundSoGetContentsReturnsTheWholeBody(): void
+    {
+        $body = $this->client()->sendRequest($this->request('/binary'))->getBody();
+        self::assertSame(0, $body->tell());
+        self::assertSame("\x00\x01\xfe\xffbinary", $body->getContents());
+    }
+
+    public function testEmptyBodyWritesSendExplicitZeroContentLengthAndEmptyHeadersSurvive(): void
+    {
+        $request = (new Request('POST', $this->url('/echo-headers')))->withHeader('X-Empty', '');
+        $headers = json_decode((string) $this->client()->sendRequest($request)->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($headers);
+        self::assertSame('0', $headers['Content-Length'] ?? null);
+        self::assertArrayHasKey('X-Empty', $headers);
+        self::assertSame('', $headers['X-Empty']);
+    }
+
+    public function testConflictingBodyFramingIsRejected(): void
+    {
+        $unknownSize = new class ('payload') extends \GouveaTech\HttpClient\Tests\Fixture\UnsizedStream {
+        };
+        $request = (new Request('PUT', $this->url('/echo'), ['Content-Length' => '7']))->withBody($unknownSize);
+        try {
+            $this->client()->sendRequest($request);
+            self::fail('Content-Length with a body of unknown size would send two body lengths.');
+        } catch (RequestException $exception) {
+            self::assertSame($request, $exception->getRequest());
+        }
+
+        $chunked = new Request('PUT', $this->url('/echo'), ['Transfer-Encoding' => 'chunked'], 'payload');
+        $this->expectException(RequestException::class);
+        $this->client()->sendRequest($chunked);
+    }
+
+    public function testUnsizedBodyIsStreamedChunkedWithoutExpectWait(): void
+    {
+        $request = (new Request('PUT', $this->url('/echo')))->withBody(new \GouveaTech\HttpClient\Tests\Fixture\UnsizedStream('streamed'));
+        $started = hrtime(true);
+        $response = $this->client()->sendRequest($request);
+        self::assertSame('streamed', (string) $response->getBody());
+        self::assertLessThan(900, (hrtime(true) - $started) / 1_000_000, 'No implicit 100-continue wait is expected.');
+    }
+
+    public function testInvalidHeaderNamesAndThrowingBodiesAreRequestExceptions(): void
+    {
+        $real = new Request('GET', $this->url('/binary'));
+        $hostile = $this->createStub(\Psr\Http\Message\RequestInterface::class);
+        $hostile->method('getMethod')->willReturn('GET');
+        $hostile->method('getUri')->willReturn($real->getUri());
+        $hostile->method('getRequestTarget')->willReturn('/binary');
+        $hostile->method('getBody')->willReturn($real->getBody());
+        $hostile->method('hasHeader')->willReturn(false);
+        $hostile->method('getHeaders')->willReturn(["Bad\r\nInjected" => ['v']]);
+        try {
+            $this->client()->sendRequest($hostile);
+            self::fail('A hostile header name must be rejected.');
+        } catch (RequestException) {
+            $this->addToAssertionCount(1);
+        }
+
+        $throwing = (new Request('PUT', $this->url('/echo')))
+            ->withBody(new \GouveaTech\HttpClient\Tests\Fixture\UnsizedStream('abc', throwOnRead: true));
+        $this->expectException(RequestException::class);
+        $this->client()->sendRequest($throwing);
+    }
+
+    public function testIpv6LiteralHostsAreAcceptedByValidationAndFailAsNetworkErrors(): void
+    {
+        $request = new Request('GET', 'http://[::1]:1/');
+        $this->expectException(NetworkException::class);
+        $this->client()->sendRequest($request);
+    }
+
+    public function testRetryAfterLongerThanTheTotalTimeoutReturnsTheReceivedResponse(): void
+    {
+        $sleeper = new RecordingSleeper();
+        $client = $this->client(
+            retries: new RetryPolicy(3, false, delayStrategy: new FixedDelay(60_000), sleeper: $sleeper),
+            options: new ClientOptions(connectTimeoutMs: 500, timeoutMs: 3000),
+        );
+        $started = hrtime(true);
+        $response = $client->sendRequest($this->request('/status/503'));
+        self::assertSame(503, $response->getStatusCode());
+        self::assertSame('unavailable', (string) $response->getBody());
+        self::assertSame([], $sleeper->delays);
+        self::assertLessThan(2500, (hrtime(true) - $started) / 1_000_000);
+    }
+
+    public function testRetriesRevalidateTheDestinationOnEveryAttempt(): void
+    {
+        $resolver = new class implements \GouveaTech\HttpClient\DnsResolverInterface {
+            public int $calls = 0;
+
+            public function resolve(string $host): array
+            {
+                ++$this->calls;
+
+                return ['127.0.0.1'];
+            }
+        };
+        $policy = new DestinationPolicy(['http'], ['rebind.test'], [self::$port], false, $resolver);
+        $client = $this->client(
+            $policy,
+            retries: new RetryPolicy(2, false, delayStrategy: new FixedDelay(0), sleeper: new RecordingSleeper()),
+        );
+        $request = new Request('GET', 'http://rebind.test:' . self::$port . '/status/503');
+        // Every attempt starts a fresh resolve-and-pin, so a changed DNS answer is always re-validated.
+        $client->sendRequest($request);
+        self::assertSame(2, $resolver->calls);
+    }
+
     private function client(
         ?DestinationPolicy $destinations = null,
         ?RedirectPolicy $redirects = null,
