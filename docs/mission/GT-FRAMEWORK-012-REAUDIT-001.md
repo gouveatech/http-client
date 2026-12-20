@@ -4,12 +4,12 @@
 
 - Feito e provado: auditoria do código real; 8 defeitos corrigidos com regressão; `composer check` verde (122 testes).
 - Decisões fechadas: bloqueio IPv4/IPv6 por CIDR real; framing do corpo fica sob controle do transporte; URL do cURL reconstruída de componentes validados.
-- Bloqueio atual: nenhum; a CI do SHA corrigido é registrada abaixo.
+- Bloqueio atual: nenhum; CI 12/12 verde no SHA corrigido.
 - Próximo passo: release (tag, GitHub Release, Packagist) em missão própria, fora desta.
 
 ## Veredito
 
-**APROVADO PARA RELEASE**, condicionado à CI verde do SHA corrigido (abaixo). O candidato original (`2fe15a9`, CI 12/12 verde) **não** estava apto: a CI verde não detectava os defeitos D1–D2, pois nenhum teste cobria os intervalos de rede. Por isso o candidato anterior fica **substituído** pelo SHA desta missão.
+**APROVADO PARA RELEASE** no SHA corrigido `ebf019e` (CI 12/12 verde, abaixo). O candidato original (`2fe15a9`, CI 12/12 verde) **não** estava apto: a CI verde não detectava os defeitos D1–D2, pois nenhum teste cobria os intervalos de rede. Por isso o candidato anterior fica **substituído** pelo SHA desta missão.
 
 Nenhuma tag, GitHub Release ou publicação no Packagist foi criada. Nenhuma biblioteca já homologada foi alterada.
 
@@ -55,7 +55,9 @@ Sem defeito além dos listados. Confirmado por leitura e testes existentes: limi
 ## SHAs e CI
 
 - Candidato original: `2fe15a9` (funcional), `b7a8b2e` (relatório da missão 012).
-- SHA corrigido e CI: registrados no fechamento desta missão (seção final).
+- SHA funcional corrigido e aprovado: `ebf019e` (`ebf019e` em `origin/main`).
+- CI do SHA corrigido: [run 50658895640](https://github.com/gouveatech/http-client/actions/runs/50658895640), 12/12 jobs verdes (PHP 8.1–8.5 em Ubuntu e Windows, PSR-7 1.1, Code Audit e Git metadata).
+- Este relatório é documental; o commit que o registra não altera o SHA funcional.
 
 ## Limitações legítimas (mantidas documentadas)
 
