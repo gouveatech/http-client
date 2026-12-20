@@ -69,7 +69,7 @@ jobs:
       - name: Confirm PSR-7 1.x and run the test suite
         shell: bash
         run: |
-          composer show psr/http-message --format=json | php -r '$data = json_decode(stream_get_contents(STDIN), true, 512, JSON_THROW_ON_ERROR); if (($data["versions"][0] ?? "") !== "1.1.0") { fwrite(STDERR, "PSR-7 1.1.0 was not selected.\n"); exit(1); }'
+          composer show psr/http-message --format=json | php -r '$data = json_decode(stream_get_contents(STDIN), true, 512, JSON_THROW_ON_ERROR); $version = $data["versions"][0] ?? "0.0.0"; $parts = explode(".", $version); $major = (int) ($parts[0] ?? 0); $minor = (int) ($parts[1] ?? 0); if ($major !== 1 || $minor < 1) { fwrite(STDERR, "Expected PSR-7 1.x from ^1.1, found " . $version . ".\n"); exit(1); }'
           composer test
 
   code-audit:

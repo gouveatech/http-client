@@ -339,7 +339,7 @@ final class CurlClient implements ClientInterface
                 $options[CURLOPT_UPLOAD] = true;
                 if ($bodySize !== null) {
                     if (defined('CURLOPT_INFILESIZE_LARGE')) {
-                        $options[constant('CURLOPT_INFILESIZE_LARGE')] = $bodySize;
+                        $options[(int) constant('CURLOPT_INFILESIZE_LARGE')] = $bodySize;
                     } elseif ($bodySize <= 2_147_483_647) {
                         // PHP exposed the 64-bit cURL option only in PHP 8.5.
                         // Older builds use a C long here, which is 32-bit on Windows.
