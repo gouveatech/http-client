@@ -1,7 +1,25 @@
 <?php
 declare(strict_types=1);
 
-require dirname(__DIR__) . '/vendor/autoload.php';
+$searchDirectory = __DIR__;
+$autoloadPath = null;
+for ($depth = 0; $depth < 8; ++$depth) {
+    $candidate = $searchDirectory . DIRECTORY_SEPARATOR . 'vendor' . DIRECTORY_SEPARATOR . 'autoload.php';
+    if (is_file($candidate)) {
+        $autoloadPath = $candidate;
+        break;
+    }
+    $parentDirectory = dirname($searchDirectory);
+    if ($parentDirectory === $searchDirectory) {
+        break;
+    }
+    $searchDirectory = $parentDirectory;
+}
+if ($autoloadPath === null) {
+    fwrite(STDERR, "Could not find the consuming Composer autoloader. Run composer install in the consumer project.\n");
+    exit(1);
+}
+require $autoloadPath;
 
 use GouveaTech\HttpClient\ClientOptions;
 use GouveaTech\HttpClient\CurlClient;

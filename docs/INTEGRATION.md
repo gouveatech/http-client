@@ -10,7 +10,11 @@ For an application-owned fixed API endpoint, configure the endpoint in applicati
 
 ## User-provided URLs
 
-Do not pass user-supplied URLs to an unconfigured trust-mode client. Use a restricted `DestinationPolicy`, preferably with exact host and port allowlists. Keep private-network blocking enabled. If the product explicitly needs private destinations, add only the required exact host names and document the reason. Never set `blockPrivateNetworks: false` with an empty host allowlist.
+Do not pass user-supplied URLs to an unconfigured trust-mode client. Trusted mode performs no IP classification, including after redirects. Use a restricted `DestinationPolicy`, preferably with exact host and port allowlists, and keep `blockPrivateNetworks: true`.
+
+`blockPrivateNetworks: false` disables every private/special IP range check for an allowlisted host, not only RFC 1918 IPv4. That host can resolve to loopback, link-local, metadata or another special destination. An exact host allowlist remains mandatory, but it does not certify DNS answers as public. Disable the check only for an explicitly required, controlled private-network or NAT64 integration; do not use it to accept arbitrary user-selected destinations.
+
+The distributed `examples/basic.php` expects a concrete PSR-7/PSR-17 implementation. Install one in the consuming project, for example with `composer require nyholm/psr7`, then run `php vendor/gouveatech/http-client/examples/basic.php` from the consumer root. The example uses PHP's built-in server and needs `proc_open` and `stream_socket_server`; it binds to loopback and sends no external request.
 
 ## Redirects, retry and request bodies
 

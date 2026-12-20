@@ -10,6 +10,14 @@ A synchronous PSR-18 client using PHP's cURL extension and injected PSR-17 facto
 
 Install the package with Composer after its stable release. Select a PSR-7/PSR-17 implementation such as Nyholm PSR-7 or another implementation supported by your application.
 
+For the first stable release, install the client and a concrete PSR-7/PSR-17 implementation with:
+
+```sh
+composer require gouveatech/http-client:^0.1.0 nyholm/psr7
+```
+
+Nyholm is used by the examples and development suite; it is not a required runtime dependency of this package.
+
 ## Basic use
 
 ```php
@@ -48,6 +56,8 @@ The client sends PSR-7 origin-form request targets and the `OPTIONS *` asterisk 
 
 For user-controlled or otherwise untrusted URLs, pass a `DestinationPolicy`. It can restrict schemes, exact host names, and ports. Private, loopback, link-local, reserved, multicast and documentation networks are blocked by default. Every DNS answer is checked; a mixed safe/unsafe answer set is rejected. The selected validated address is pinned with cURL for the connection. IP literals, including bracketed IPv6 literals, are checked directly. The blocked ranges follow the IANA special-purpose registries: all non-public IPv4 space (including 100.64.0.0/10, 198.18.0.0/15, documentation and multicast) and, for IPv6, everything outside 2000::/3 plus the 2001::/23, 2002::/16 (6to4), 3fff::/20 and documentation blocks. IPv4-mapped and NAT64 (`64:ff9b::/96`) addresses are rejected rather than translated, so a NAT64-only network needs an explicit host allowlist with `blockPrivateNetworks: false`. Private networks can be enabled only with an exact host allowlist.
 
+Setting `blockPrivateNetworks: false` disables private/special IP classification for the allowlisted destination. It permits matching hosts to resolve to or name loopback, link-local, private, metadata and other special networks. The exact host allowlist is still required, but it does not make those addresses public or safe. Use this only when the integration intentionally needs such destinations (for example, a controlled NAT64 route), and keep the allowlist as narrow as possible.
+
 The system resolver uses PHP's synchronous DNS functions. A cURL timeout cannot interrupt a platform DNS lookup already in progress. Applications that require a hard DNS deadline should inject a `DnsResolverInterface` implementation with its own bounded resolver. The pinned connection still prevents a second DNS resolution from changing the address after policy approval.
 
 The default destination policy allows HTTPS. Enable HTTP only for a controlled environment that needs it. Exact host entries do not accept wildcards. For integrations, prefer an exact host and port allowlist even when public-address blocking is also enabled.
@@ -69,5 +79,16 @@ Retries are disabled by default (`maxAttempts: 1`). An explicit `RetryPolicy` ma
 ## Testing and benchmark
 
 Run `composer check`. Unit and integration tests use synthetic values and a PHP server bound to loopback. `composer benchmark -- 100` reports deterministic policy-resolution cost separately from local-loopback transfer time. It does not estimate Internet or production latency and does not claim performance over another client.
+
+### Running the distributed example
+
+After installing the package, install a concrete PSR-7/PSR-17 implementation if the application does not already have one, then run the example from the consumer root:
+
+```sh
+composer require nyholm/psr7
+php vendor/gouveatech/http-client/examples/basic.php
+```
+
+The example starts PHP's built-in server on loopback and needs `proc_open` and `stream_socket_server` enabled. It does not contact an external endpoint. From a source checkout, run `php examples/basic.php` after `composer install`.
 
 See [integration guidance](docs/INTEGRATION.md), [architecture](ARCHITECTURE.md), and the [threat model](THREAT-MODEL.md).
