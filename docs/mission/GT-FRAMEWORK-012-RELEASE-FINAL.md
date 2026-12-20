@@ -2,14 +2,14 @@
 
 ## Retomada
 
-- Feito e provado: tag anotada `v0.1.0`, GitHub Release pública, dist de `git archive` instalado via Composer em layout `vendor` e exemplo executado.
+- Feito e provado: `v0.1.0` indexada no Packagist; source/dist apontam para `002b2d7cdab0f52b56e2361efa18ef9fb6238980`; suíte completa e integração pública aprovadas.
 - Decisões fechadas: pacote sem PSR-7 concreto obrigatório; o exemplo usa Nyholm; trust mode não classifica destinos; `blockPrivateNetworks: false` permite faixas privadas/especiais para hosts explicitamente permitidos.
-- Bloqueio atual: Packagist ainda não conhece `gouveatech/http-client`; o consumidor público e a integração com os quatro pacotes não podem ser homologados via Packagist.
-- Próximo passo: o proprietário cadastrar o repositório no Packagist; depois executar consumidor público e integração final e atualizar o inventário.
+- Bloqueio atual: nenhum na homologação pública.
+- Próximo passo: registrar este resultado no inventário consolidado; release estável já publicada e homologada.
 
 ## Veredito
 
-**PUBLICADO NO GITHUB; HOMOLOGAÇÃO PÚBLICA BLOQUEADA PELO CADASTRO INICIAL NO PACKAGIST.** Não declarar `APROVADO, PUBLICADO E HOMOLOGADO` até a indexação e os testes de consumidor público.
+**APROVADO, PUBLICADO E HOMOLOGADO.** A versão estável pública, instalação dist, regressões e integração com Core, HTTP e Logging foram verificadas.
 
 ## Código, auditoria, tag e release
 
@@ -41,12 +41,22 @@
 - No consumidor do archive: `composer validate --strict` válido; `composer audit --locked` sem advisories; `php vendor/gouveatech/http-client/examples/basic.php` retornou `200 synthetic loopback response`.
 - Essa prova valida o conteúdo do archive e o layout do exemplo, mas **não substitui** a homologação pública Packagist.
 
-## Packagist e pendências dependentes do proprietário
+## Packagist público
 
-- A consulta ao Packagist público em um diretório sem repositórios locais (`composer show --all gouveatech/http-client`) respondeu `Package "gouveatech/http-client" not found`.
-- Ainda não foi possível verificar `source`/`dist` do Packagist, instalar `composer require gouveatech/http-client:^0.1.0` somente do Packagist ou executar o consumidor público com as quatro bibliotecas. Não foi configurado repositório `path`, VCS, dev-main ou alias para contornar a ausência.
-- A integração Core + HTTP + HTTP Client + Logging e a atualização do inventário oficial aguardam a indexação pública. O inventário não foi alterado antes da homologação, conforme o critério da missão.
-- Ação indispensável do proprietário: cadastrar `https://github.com/gouveatech/http-client` em <https://packagist.org/packages/submit> e aguardar a indexação de `v0.1.0`. Depois disso, retomar a homologação Packagist-only e concluir este relatório.
+- Pacote: <https://packagist.org/packages/gouveatech/http-client>; versão estável `v0.1.0` indexada.
+- O consumidor isolado foi resolvido pelo Packagist com `composer require gouveatech/http-client:^0.1.0` e `nyholm/psr7:^1.8.2`; não possui repositórios customizados, path, VCS, dev-main ou aliases. O pacote foi instalado por ZIP dist em `vendor/gouveatech/http-client`, sem checkout `.git`.
+- `composer.lock` registra source e dist ambos em `002b2d7cdab0f52b56e2361efa18ef9fb6238980`, correspondente ao commit alvo da tag anotada `v0.1.0`.
+- Os demais pacotes públicos da integração também vieram como versões estáveis por ZIP dist: Core `v0.1.0` (source/dist `e03116a64232126ba6fedffca6709a9e9142c47c`), HTTP `v0.1.0` (source/dist `caa27f3def185970f5f816efff54e8eaab0c6091`) e Logging `v0.1.0` (source/dist `3fecedcaaf962095b7042e314e22dc6288011f14`).
+
+## Homologação pública e integração
+
+- No consumidor Packagist-only: `composer validate --strict` passou e `composer audit --locked` não encontrou advisories. As dependências GouveaTech foram estáveis; Nyholm PSR-7 foi `1.8.2` e as interfaces PSR resolveram em versões estáveis.
+- A suíte PHPUnit completa foi executada com o runtime HTTP Client carregado do ZIP instalado em `vendor`: **122 testes, 198 asserções**, sem falhas. O harness de testes foi copiado para o projeto temporário; o pacote testado permaneceu o dist público.
+- `php vendor/gouveatech/http-client/examples/basic.php` retornou `200 synthetic loopback response` no layout real de consumidor Composer.
+- A integração Core + HTTP + HTTP Client + Logging passou em servidor sintético de loopback. Core resolveu `Psr\Http\Client\ClientInterface` com lifetime scoped; o HTTP kernel roteou dois work units; cada um fez transporte PSR-18 usando o cliente instalado publicamente. O observer publicou ao Logging somente os campos sanitizados de `TransferResult`.
+- Os dois work units usaram tenants, correlações, credenciais e marcadores de caminho distintos. O servidor controlado recebeu os valores próprios de cada execução, foram resolvidas instâncias scoped distintas e os registros não continham tokens, caminhos nem query strings; tenant e correlação permaneceram associados ao log da execução correta.
+- CI da versão publicada permanece [run 50660467515](https://github.com/gouveatech/http-client/actions/runs/50660467515), 12/12 jobs verdes para PHP 8.1–8.5 em Ubuntu e Windows, PSR-7 1.1 e Code Audit/Git metadata.
+- Nenhum defeito novo foi identificado; não houve alteração funcional, movimentação de tag ou nova versão.
 
 ## Limitações legítimas
 
