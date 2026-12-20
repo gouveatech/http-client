@@ -19,6 +19,7 @@ final class CurlClient implements ClientInterface
 {
     private readonly RetryDelayStrategyInterface $delayStrategy;
     private readonly SleeperInterface $sleeper;
+    private readonly ?int $largeUploadSizeOption;
 
     public function __construct(
         private readonly ResponseFactoryInterface $responseFactory,
@@ -32,6 +33,9 @@ final class CurlClient implements ClientInterface
     ) {
         $this->delayStrategy = $retryPolicy->delayStrategy ?? new ExponentialBackoff();
         $this->sleeper = $retryPolicy->sleeper ?? new SystemSleeper();
+        $curlConstants = get_defined_constants(true)['curl'] ?? [];
+        $largeUploadSizeOption = $curlConstants['CURLOPT_INFILESIZE_LARGE'] ?? null;
+        $this->largeUploadSizeOption = is_int($largeUploadSizeOption) ? $largeUploadSizeOption : null;
     }
 
     public function sendRequest(RequestInterface $request): ResponseInterface
@@ -338,8 +342,8 @@ final class CurlClient implements ClientInterface
             if ($hasBody) {
                 $options[CURLOPT_UPLOAD] = true;
                 if ($bodySize !== null) {
-                    if (defined('CURLOPT_INFILESIZE_LARGE')) {
-                        $options[(int) constant('CURLOPT_INFILESIZE_LARGE')] = $bodySize;
+                    if ($this->largeUploadSizeOption !== null) {
+                        $options[$this->largeUploadSizeOption] = $bodySize;
                     } elseif ($bodySize <= 2_147_483_647) {
                         // PHP exposed the 64-bit cURL option only in PHP 8.5.
                         // Older builds use a C long here, which is 32-bit on Windows.
