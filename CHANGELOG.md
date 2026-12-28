@@ -2,6 +2,12 @@
 
 All notable changes to this project are recorded here.
 
+## v0.2.0 — 2026-12-28
+
+- Apply the approved GouveaTech source-available license terms. The published `v0.1.0` release remains under MIT.
+- Update installation guidance to select the source-available series.
+- No PHP API or runtime requirements changed.
+
 ## Unreleased
 
 No unreleased changes.

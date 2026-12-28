@@ -1,0 +1,66 @@
+name: Source-available release
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'v0.2.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the commit that passed CI
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Verify the annotated release tag and CI commit
+        env:
+          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          release_tag='v0.2.0'
+          git fetch origin "refs/tags/${release_tag}:refs/tags/${release_tag}"
+          test "$(git cat-file -t "refs/tags/${release_tag}")" = tag
+          test "$(git rev-parse "${release_tag}^{commit}")" = "$RELEASE_SHA"
+          grep -q '^## v0.2.0 — ' CHANGELOG.md
+
+      - name: Build the distribution archive and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive='gouveatech-http-client-v0.2.0.zip'
+          git archive --format=zip --prefix='gouveatech-http-client-v0.2.0/' --output="$archive" v0.2.0
+          sha256sum "$archive" > "$archive.sha256"
+          cat > release-notes.md <<'EOF'
+          ## GouveaTech HTTP Client v0.2.0
+
+          Source-available release applying the approved MIT, Commons Clause 1.0 and GouveaTech commercial integration and attribution terms. The published v0.1.0 release remains under its original MIT terms.
+
+          - PHP API and runtime requirements are unchanged.
+          - Install with `composer require gouveatech/http-client:^0.2.0`.
+          - See `LICENSE`, `README.md` and `CHANGELOG.md` for the exact terms and version history.
+          EOF
+
+      - name: Publish the GitHub Release with the repository token
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v0.2.0 --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo 'Release v0.2.0 already exists; refusing to replace it.' >&2
+            exit 1
+          fi
+          gh release create v0.2.0 gouveatech-http-client-v0.2.0.zip gouveatech-http-client-v0.2.0.zip.sha256 \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title 'GouveaTech HTTP Client v0.2.0' --notes-file release-notes.md

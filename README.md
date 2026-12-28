@@ -1,5 +1,7 @@
 # GouveaTech HTTP Client
 
+[![License: source-available](https://img.shields.io/badge/license-source--available-orange.svg)](LICENSE)
+
 A synchronous PSR-18 client using PHP's cURL extension and injected PSR-17 factories. The package accepts PSR-7 requests and returns PSR-7 responses; it does not ship a concrete PSR-7 implementation.
 
 ## Requirements and installation
@@ -8,12 +10,12 @@ A synchronous PSR-18 client using PHP's cURL extension and injected PSR-17 facto
 - `ext-curl`
 - `psr/http-client`, `psr/http-factory`, and PSR-7 `psr/http-message` 1.1 or 2.x
 
-Install the package with Composer after its stable release. Select a PSR-7/PSR-17 implementation such as Nyholm PSR-7 or another implementation supported by your application.
+Install the source-available 0.2 series with Composer. Select a PSR-7/PSR-17 implementation such as Nyholm PSR-7 or another implementation supported by your application.
 
-For the first stable release, install the client and a concrete PSR-7/PSR-17 implementation with:
+Install the client and a concrete PSR-7/PSR-17 implementation with:
 
 ```sh
-composer require gouveatech/http-client:^0.1.0 nyholm/psr7
+composer require gouveatech/http-client:^0.2.0 nyholm/psr7
 ```
 
 Nyholm is used by the examples and development suite; it is not a required runtime dependency of this package.
@@ -92,3 +94,7 @@ php vendor/gouveatech/http-client/examples/basic.php
 The example starts PHP's built-in server on loopback and needs `proc_open` and `stream_socket_server` enabled. It does not contact an external endpoint. From a source checkout, run `php examples/basic.php` after `composer install`.
 
 See [integration guidance](docs/INTEGRATION.md), [architecture](ARCHITECTURE.md), and the [threat model](THREAT-MODEL.md).
+
+## License
+
+Version `0.2.0` is source-available under the MIT License, Commons Clause 1.0 and GouveaTech Commercial Integration and Attribution Addendum 1.0. It permits free use, study, modification, redistribution and integration into commercial software and paid SaaS products with substantial independent functionality, including where HTTP Client contributes substantially to product value. Selling or hosting HTTP Client itself, or a substantially equivalent renamed or mechanically modified package, remains restricted. Preserve original notices and identify authorship accurately. The published `v0.1.0` release remains under its original MIT terms. This is not an OSI-approved Open Source license. See [LICENSE](LICENSE).
